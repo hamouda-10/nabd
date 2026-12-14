@@ -236,8 +236,9 @@ function requireLogin(what) {
 
 /* ================= HOME ================= */
 function statCard(value, label, key) {
+  const shown = Number.isFinite(Number(value)) ? Number(value) : 0;
   return `<div class="stat reveal">
-    <b class="count" data-target="${value}" data-key="${key}">0</b>
+    <b class="count" data-target="${value}" data-key="${key}">${shown}</b>
     <span>${label}</span>
   </div>`;
 }
@@ -384,17 +385,21 @@ function animateCounts(root) {
   nodes.forEach((node) => {
     const target = Number(node.dataset.target);
     if (!Number.isFinite(target)) { node.textContent = '—'; return; }
-    if (reduceMotion) { node.textContent = target; return; }
-    const duration = 900;
-    const start = performance.now();
+    const finalize = () => { node.textContent = String(target); };
+    finalize(); // the right number is on screen from the first paint
+    if (reduceMotion || target === 0) return;
+    const duration = 700;
+    let start = 0;
     const tick = (now) => {
+      if (!start) start = now;
       const p = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - p, 3);
-      node.textContent = Math.round(target * eased);
+      node.textContent = String(Math.round(target * eased));
       if (p < 1) requestAnimationFrame(tick);
-      else node.textContent = target;
+      else finalize();
     };
-    requestAnimationFrame(tick);
+    requestAnimationFrame((now) => { node.textContent = '0'; tick(now); });
+    setTimeout(finalize, duration + 500); // hard fallback if frames get throttled
   });
 }
 
