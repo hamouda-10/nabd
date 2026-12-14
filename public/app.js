@@ -199,85 +199,179 @@ function requireLogin(what) {
 }
 
 /* ================= HOME ================= */
+function statCard(value, label, key) {
+  return `<div class="stat reveal">
+    <b class="count" data-target="${value}" data-key="${key}">0</b>
+    <span>${label}</span>
+  </div>`;
+}
+
 async function pageHome(app) {
   app.innerHTML = `
-    <section class="hero">
-      <div class="pulse-line"><i></i> نبض حقيقي — طلبات دم بتوصل للمتبرعين في نفس المحافظة</div>
-      <h1>كل <span class="grad">كيس دم</span> بينقذ حياة… ويفرق دقايق.</h1>
-      <p>نَبْض منصة مصرية بتوصل طلبات الدم العاجلة بأقرب متبرعين متوافقين معاهم. المستشفى أو أهل المريض ينشروا الطلب، والنظام يرشّح المتبرعين حسب الفصيلة والمسافة والتوفر، والمتبرع يقبل أو يعتذر، والتسليم يتأكد بكود حضور.</p>
+  <section class="hero-photo">
+    <div class="hero-bg" id="heroBg"></div>
+    <div class="hero-veil"></div>
+    <div class="hero-inner">
+      <div class="pulse-line"><i></i> شبكة متبرعين في ٢٧ محافظة — والتبرع بيتأكد بكود</div>
+      <h1>كل <span class="grad">كيس دم</span> بينقذ حياة…<br>ويفرق دقايق.</h1>
+      <p class="hero-sub">طلبك يوصل لأقرب متبرعين متوافقين معاك في نفس المحافظة، والمتبرع يقبل بضغطة. من غير جروبات ولا لفة على الناس.</p>
       <div class="hero-actions">
-        <a class="btn btn-primary" href="#/new">اطلب دم دلوقتي</a>
-        <a class="btn btn-ghost" href="#/register">سجّل كمتبرع</a>
-        <a class="btn btn-ghost" href="#/requests">شوف الطلبات المفتوحة</a>
+        <a class="btn btn-primary btn-lg" href="#/new">اطلب دم دلوقتي</a>
+        <a class="btn btn-glass btn-lg" href="#/feed">عندي فصيلة وأقدر أساعد</a>
       </div>
-    </section>
-    <section class="grid grid-4 section" id="statsRow">
-      ${['طلبات مفتوحة','متبرعين متاحين','تبرعات تمت','مراكز تبرع'].map((t) => `<div class="stat"><b>—</b><span>${t}</span></div>`).join('')}
-    </section>
-    <section class="section">
+      <div class="hero-stats" id="statsRow">
+        ${statCard('—', 'طلبات مفتوحة')}
+        ${statCard('—', 'متبرعين متاحين')}
+        ${statCard('—', 'تبرعات تمت')}
+        ${statCard('—', 'مراكز تبرع')}
+      </div>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="section-head">
+      <div><h2>محتاجين مساعدة دلوقتي</h2><p>مرتبة حسب درجة الاستعجال</p></div>
+      <a class="btn btn-ghost btn-sm" href="#/requests">كل الطلبات</a>
+    </div>
+    <div class="grid grid-2" id="homeRequests"><div class="skeleton"></div><div class="skeleton"></div></div>
+  </section>
+
+  <section class="section band">
+    <div class="band-bg"></div>
+    <div class="band-inner">
       <div class="section-head">
-        <div><h2>طلبات محتاجة مساعدة دلوقتي</h2><p>مرتبة حسب درجة الاستعجال</p></div>
-        <a class="btn btn-ghost btn-sm" href="#/requests">كل الطلبات</a>
+        <div><h2>٣ خطوات وبس</h2><p>من الطلب لحد ما التبرع يتسجل في سجلك</p></div>
       </div>
-      <div class="grid grid-2" id="homeRequests"><div class="skeleton"></div><div class="skeleton"></div></div>
-    </section>
-    <section class="section">
-      <div class="section-head"><div><h2>إزاي نَبْض بيشتغل؟</h2><p>٤ خطوات من الطلب لحد تأكيد التبرع</p></div></div>
-      <div class="grid grid-4">
-        ${[
-          ['١', 'اطلب', 'سجّل الطلب: الفصيلة، عدد الأكياس، المستشفى، ودرجة الاستعجال.'],
-          ['٢', 'مطابقة', 'النظام يرشّح المتبرعين المتوافقين الأقرب ليك حسب المحافظة والمسافة.'],
-          ['٣', 'قبول', 'المتبرع يستلم إشعار ويقبل أو يعتذر، وبيظهر لك بيانات التواصل بعد القبول.'],
-          ['٤', 'تأكيد', 'المتبرع يعرض كود الحضور، وأنت تأكده فيتسجل التبرع في سجله.'],
-        ].map(([n, t, d]) => `<div class="card"><div class="badge gold" style="margin-bottom:8px">خطوة ${n}</div><h3>${t}</h3><p style="font-size:13.5px">${d}</p></div>`).join('')}
+      <div class="grid grid-3 steps">
+        <div class="step reveal"><span class="step-n">١</span><h3>انشر الطلب</h3><p>الفصيلة، عدد الأكياس، المستشفى، ودرجة الاستعجال. دقيقة واحدة.</p></div>
+        <div class="step reveal"><span class="step-n">٢</span><h3>المتبرع يقبل</h3><p>النظام يرشّح الأقرب والمتوافق، والمتبرع يقبل أو يعتذر. رقمه يظهرلك بعد القبول بس.</p></div>
+        <div class="step reveal"><span class="step-n">٣</span><h3>أكّد بكود</h3><p>المتبرع يعرض كود الحضور، وأنت تأكده، فيتسجل التبرع والطلب يتقفل.</p></div>
       </div>
-    </section>
-    <section class="section split">
-      <div class="card">
-        <h3>توافق الفصائل — مين يقدر يتبرع لمين؟</h3>
-        <p style="font-size:13.5px">O- متبرع عام لكل الفصائل، وAB+ يستقبل من الكل. المنصة بتحسب ده تلقائي وقت الترشيح.</p>
-        <div class="grid grid-2" style="margin-top:12px">
-          ${[
-            ['O-', 'يتبرع للكل'], ['O+', 'O+, A+, B+, AB+'], ['A-', 'A-, A+, AB-, AB+'],
-            ['A+', 'A+, AB+'], ['B-', 'B-, B+, AB-, AB+'], ['B+', 'B+, AB+'],
-            ['AB-', 'AB-, AB+'], ['AB+', 'AB+ بس'],
-          ].map(([t, d]) => `<div class="list-item"><div class="btype sm">${t}</div><span style="font-size:13px;color:var(--muted)">${d}</span></div>`).join('')}
+      <div class="row" style="margin-top:18px">
+        <a class="btn btn-primary" href="#/new">ابدأ طلب جديد</a>
+        <a class="btn btn-glass" href="#/about">اعرف أكتر</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section split">
+    <div class="card photo-card reveal">
+      <img src="img/transfusion.webp" alt="نقل دم في مستشفى" loading="lazy" width="1000" height="700" />
+      <div class="photo-card-body">
+        <h3>التبرع بياخد ١٠–١٥ دقيقة</h3>
+        <p>كيس واحد ممكن يساعد لحد ٣ مرضى. جسمك بيعوّض السوائل في ساعات، وخلايا الدم الحمراء بترجع طبيعية خلال أسابيع.</p>
+        <a class="btn btn-gold btn-sm" href="#/register">سجّل كمتبرع</a>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card reveal">
+        <h3>توافق الفصائل</h3>
+        <p style="font-size:13.5px">O− يتبرع للكل، وAB+ يستقبل من الكل. المنصة بتحسبها تلقائي.</p>
+        <div class="grid grid-2" style="margin-top:10px">
+          ${[['O−','يتبرع للكل'],['A+','A+, AB+'],['B+','B+, AB+'],['AB+','AB+ بس']].map(([t,d])=>`<div class="list-item"><div class="btype sm">${t}</div><span style="font-size:12.5px;color:var(--muted)">${d}</span></div>`).join('')}
         </div>
+        <a class="btn btn-ghost btn-sm" style="margin-top:10px" href="#/about">الجدول كامل</a>
       </div>
-      <div class="grid" style="align-content:start">
-        <div class="card">
-          <h3>مراكز التبرع</h3>
-          <p style="font-size:13.5px">${state.stats ? state.stats.centers : '—'} نقطة تبرع موزعة على ٢٧ محافظة، على الخريطة بالمسافات.</p>
-          <a class="btn btn-ghost btn-sm" href="#/centers">افتح الخريطة</a>
-        </div>
-        <div class="card">
-          <h3>ليه تتبرع؟</h3>
-          <p style="font-size:13.5px">كل تبرع واحد ممكن يساعد لحد ٣ مرضى. التبرع بياخد ١٠–١٥ دقيقة، وجسمك بيعوّضه خلال أسابيع.</p>
-          <a class="btn btn-gold btn-sm" href="#/register">انضم كمتبرع</a>
-        </div>
+      <div class="card reveal">
+        <h3>مراكز التبرع</h3>
+        <p style="font-size:13.5px">٢٧ نقطة على الخريطة، والمسافة من موقعك بتتحسب لوحدها.</p>
+        <a class="btn btn-ghost btn-sm" href="#/centers">افتح الخريطة</a>
       </div>
-    </section>`;
+    </div>
+  </section>`;
+
+  // photo hero + parallax
+  const bg = $('#heroBg');
+  if (bg) {
+    const img = new Image();
+    img.onload = () => { bg.style.backgroundImage = "url('img/hero.webp')"; bg.classList.add('loaded'); };
+    img.src = 'img/hero.webp';
+  }
+  wireParallax();
+  revealAll();
 
   try {
     const s = await api('/stats');
     state.stats = s;
-    $('#statsRow').innerHTML = [
+    const row = $('#statsRow');
+    row.innerHTML = [
       [s.open_requests, 'طلبات مفتوحة'],
       [s.donors_available, 'متبرعين متاحين'],
       [s.donations_done, 'تبرعات تمت'],
       [s.centers, 'مراكز تبرع'],
-    ].map(([v, t]) => `<div class="stat"><b>${v}</b><span>${t}</span></div>`).join('');
-  } catch (e) { /* ignore */ }
+    ].map(([v, t]) => statCard(v, t)).join('');
+    animateCounts(row);
+  } catch (e) { /* keep dashes */ }
 
   try {
     const data = await api('/requests?status=open&limit=4');
     const items = data.requests || [];
     $('#homeRequests').innerHTML = items.length
       ? items.map((r) => requestCard(r)).join('')
-      : emptyBox('مفيش طلبات مفتوحة دلوقتي', 'الحمد لله. أول ما حد يحتاج، الطلب هيظهر هنا فورًا.', '<a class="btn btn-primary btn-sm" href="#/new">اطلب دم</a>');
+      : emptyBox('مفيش طلبات مفتوحة دلوقتي', 'الحمد لله. أول ما حد يحتاج، الطلب يظهر هنا فورًا.', '<a class="btn btn-primary btn-sm" href="#/new">اطلب دم</a>');
+    revealAll();
   } catch (e) {
-    $('#homeRequests').innerHTML = `<div class="notice red">${esc(e.message)}</div>`;
+    $('#homeRequests').innerHTML = `<div class="notice red">${esc(e.message)} <button class="btn btn-ghost btn-sm" onclick="render()">جرّب تاني</button></div>`;
   }
+}
+
+/* --------- motion helpers --------- */
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function revealAll() {
+  const items = $$('.reveal:not(.in)');
+  if (reduceMotion || !('IntersectionObserver' in window)) {
+    items.forEach((el) => el.classList.add('in'));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add('in');
+        io.unobserve(entry.target);
+      }
+    });
+  }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+  items.forEach((el) => io.observe(el));
+}
+
+function animateCounts(root) {
+  const nodes = $$('.count', root || document);
+  nodes.forEach((node) => {
+    const target = Number(node.dataset.target);
+    if (!Number.isFinite(target)) { node.textContent = '—'; return; }
+    if (reduceMotion) { node.textContent = target; return; }
+    const duration = 900;
+    const start = performance.now();
+    const tick = (now) => {
+      const p = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      node.textContent = Math.round(target * eased);
+      if (p < 1) requestAnimationFrame(tick);
+      else node.textContent = target;
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+let parallaxBound = false;
+function wireParallax() {
+  if (parallaxBound) return;
+  parallaxBound = true;
+  const bg = () => $('#heroBg');
+  let raf = 0;
+  const apply = () => {
+    raf = 0;
+    const el = bg();
+    if (!el) return;
+    const y = window.scrollY || 0;
+    if (y > 900) return;
+    el.style.transform = `translate3d(0, ${Math.round(y * 0.18)}px, 0) scale(1.06)`;
+  };
+  window.addEventListener('scroll', () => {
+    if (reduceMotion || window.innerWidth < 760) return;
+    if (!raf) raf = requestAnimationFrame(apply);
+  }, { passive: true });
 }
 
 /* ================= REQUESTS LIST ================= */
@@ -288,7 +382,7 @@ async function pageRequests(app) {
     <section class="section">
       <div class="section-head">
         <div><h2>طلبات الدم</h2><p>فلتر بالفصيلة أو المحافظة أو درجة الاستعجال</p></div>
-        <a class="btn btn-primary btn-sm" href="#/new">＋ طلب جديد</a>
+        <a class="btn btn-primary btn-sm" href="#/new">＋ اطلب دم</a>
       </div>
       <div class="card" style="margin-bottom:16px">
         <div class="form-grid">
@@ -639,18 +733,20 @@ async function pageNewRequest(app) {
     </section>`;
 
   let coords = null;
-  $('#locBtn').addEventListener('click', () => {
-    if (!navigator.geolocation) return toast('المتصفح مش بيدعم تحديد الموقع', 'bad');
-    $('#locState').textContent = 'بنجيب موقعك…';
+  const grabLocation = () => {
+    if (!navigator.geolocation) return;
+    $('#locState').textContent = 'بنجيب موقعك تلقائي…';
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
-        $('#locState').textContent = 'تم تحديد موقعك ✅';
+        $('#locState').textContent = 'تم تحديد موقعك ✅ (بيساعدنا نرشّح الأقرب)';
       },
-      () => { $('#locState').textContent = 'مش قادرين نجيب موقعك، مش مشكلة'; },
-      { timeout: 8000 }
+      () => { $('#locState').textContent = 'مش قادرين نجيب موقعك — عادي، الطلب هيشتغل بالمحافظة'; },
+      { timeout: 8000, maximumAge: 600000 }
     );
-  });
+  };
+  $('#locBtn').addEventListener('click', grabLocation);
+  grabLocation();
 
   $('#reqForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1070,7 +1166,8 @@ async function render() {
   } catch (e) {
     app.innerHTML = `<section class="section"><div class="notice red">${esc(e.message || 'حصل خطأ')}</div></section>`;
   }
-  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+  revealAll();
+  window.scrollTo({ top: 0, behavior: 'auto' });
   $('#notifPanel').hidden = true;
 }
 

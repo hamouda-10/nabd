@@ -279,6 +279,55 @@ async function bootstrap(env, request) {
     return json({ ok: true, removed });
   }
 
+  if (action === 'cleanup') {
+    // remove duplicate/orphan user docs and requests whose owner is gone
+    const users = await allUsers(env);
+    const byPhone = {};
+    const dropped = [];
+    for (const u of users) {
+      const owner = await get(env, keys.phone(u.phone));
+      if (owner !== u.id) { dropped.push({ id: u.id, name: u.name, why: 'orphan' }); continue; }
+      if (byPhone[u.phone]) { dropped.push({ id: u.id, name: u.name, why: 'dupe' }); continue; }
+      byPhone[u.phone] = u.id;
+    }
+    for (const d of dropped) {
+      await del(env, keys.user(d.id));
+    }
+    const alive = new Set(Object.values(byPhone));
+    const index = await getIndex(env);
+    const kept = [];
+    for (const q of index.items || []) {
+      if (alive.has(q.user_id)) kept.push(q);
+      else {
+        await del(env, keys.request(q.created_at, q.id));
+        await del(env, keys.requestById(q.id));
+      }
+    }
+    const removedRequests = (index.items || []).length - kept.length;
+    index.items = kept;
+    await putIndex(env, index);
+    return json({ ok: true, dropped, removedRequests, users: alive.size });
+  }
+
+  if (action === 'purge_test') {
+    const users = await allUsers(env);
+    const bad = users.filter((u) => !u.demo && (/تيست/.test(u.name || '') || /^(0109|0119|0129)/.test(u.phone || '')));
+    const index = await getIndex(env);
+    for (const u of bad) {
+      await del(env, keys.user(u.id));
+      await del(env, keys.phone(u.phone));
+      for (const q of (index.items || []).filter((x) => x.user_id === u.id)) {
+        await del(env, keys.request(q.created_at, q.id));
+        await del(env, keys.requestById(q.id));
+      }
+      const respKeys = await listKeys(env, `d:${u.id}:`);
+      for (const k of respKeys) await del(env, k);
+    }
+    index.items = (index.items || []).filter((q) => !bad.some((u) => u.id === q.user_id));
+    await putIndex(env, index);
+    return json({ ok: true, removed: bad.map((u) => ({ name: u.name, phone: u.phone })) });
+  }
+
   if (action === 'wipe_demo') {
     const users = await allUsers(env);
     const demoUsers = users.filter((u) => u.demo);
