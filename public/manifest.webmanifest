@@ -1,0 +1,12 @@
+{
+  "name": "نَبْض | NABD",
+  "short_name": "نَبْض",
+  "description": "منصة مصرية لربط طلبات الدم العاجلة بأقرب المتبرعين المتوافقين.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08070c",
+  "theme_color": "#e11d48",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": []
+}
