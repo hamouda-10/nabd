@@ -119,7 +119,35 @@ async function loadNotifications() {
   } catch (e) { /* silent */ }
 }
 
+function currentTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
+function paintThemeIcon() {
+  const icon = $('#themeIcon');
+  if (!icon) return;
+  const light = currentTheme() === 'light';
+  icon.innerHTML = light
+    ? '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor"/>'
+    : '<path d="M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2.5v2M12 2.5v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M2.5 12h2M19.5 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>';
+}
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  try { localStorage.setItem('nabd_theme', theme); } catch (e) { /* ignore */ }
+  const meta = document.querySelector('meta[name=theme-color]');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#f7f3ee' : '#08070c');
+  paintThemeIcon();
+}
+
 function wireHeader() {
+  const themeBtn = $('#themeBtn');
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = currentTheme() === 'light' ? 'dark' : 'light';
+      setTheme(next);
+      toast(next === 'light' ? 'الوضع النهاري ☀️' : 'الوضع الليلي 🌙');
+    });
+  }
+  paintThemeIcon();
   $('#bellBtn').addEventListener('click', async () => {
     const panel = $('#notifPanel');
     panel.hidden = !panel.hidden;
@@ -256,7 +284,10 @@ async function pageHome(app) {
 
   <section class="section split">
     <div class="card photo-card reveal">
-      <img src="img/transfusion.webp" alt="نقل دم في مستشفى" loading="lazy" width="1000" height="700" />
+      <img src="img/transfusion-800.webp"
+           srcset="img/transfusion-480.webp 480w, img/transfusion-800.webp 800w, img/transfusion-1000.webp 1000w"
+           sizes="(max-width: 820px) 92vw, 44vw"
+           alt="نقل دم في مستشفى" loading="lazy" decoding="async" width="1000" height="563" />
       <div class="photo-card-body">
         <h3>التبرع بياخد ١٠–١٥ دقيقة</h3>
         <p>كيس واحد ممكن يساعد لحد ٣ مرضى. جسمك بيعوّض السوائل في ساعات، وخلايا الدم الحمراء بترجع طبيعية خلال أسابيع.</p>
@@ -283,9 +314,14 @@ async function pageHome(app) {
   // photo hero + parallax
   const bg = $('#heroBg');
   if (bg) {
+    const vw = window.innerWidth;
+    const heroSrc = vw < 700 ? 'img/hero-portrait-480.webp'
+      : vw < 1000 ? 'img/hero-1280.webp'
+      : vw < 1600 ? 'img/hero-1920.webp'
+      : 'img/hero-wide-1920.webp';
     const img = new Image();
-    img.onload = () => { bg.style.backgroundImage = "url('img/hero.webp')"; bg.classList.add('loaded'); };
-    img.src = 'img/hero.webp';
+    img.onload = () => { bg.style.backgroundImage = `url('${heroSrc}')`; bg.classList.add('loaded'); };
+    img.src = heroSrc;
   }
   wireParallax();
   revealAll();
@@ -590,7 +626,7 @@ async function pageRequestDetail(app, id) {
           ${donorPanel()}
           <div class="card">
             <h3>متبرعين قبلوا (${r.accepted_count})</h3>
-            ${r.accepted && r.accepted.length ? `<div class="list">${r.accepted.map((a) => `<div class="list-item"><b>${esc(a.name)}</b><span class="badge">${esc(a.blood_type || '')}</span></div>`).join('')}</div>` : '<p style="font-size:13px">لسه محدش قبل. كن أول واحد.</p>'}
+            ${r.accepted && r.accepted.length ? `<div class="list">${r.accepted.map((a) => `<div class="list-item"><div class="row" style="gap:10px"><div class="avatar sm">${esc((a.name || 'م').charAt(0))}</div><b>${esc(a.name)}</b></div><span class="badge">${esc(a.blood_type || '')}</span></div>`).join('')}</div>` : '<p style="font-size:13px">لسه محدش قبل. كن أول واحد.</p>'}
           </div>
           <div class="notice">المنصة بتنظّم التواصل بس. الأهلية الطبية والتوافق النهائي قرار بنك الدم والمستشفى.</div>
         </div>
@@ -1044,9 +1080,9 @@ async function pageStories(app) {
     $('#storiesList').innerHTML = items.length ? items.map((s) => `
       <div class="card">
         <div class="card-top">
-          <div><h3 style="margin:0">${esc(s.name)}</h3>
+          <div class="row" style="gap:10px"><div class="avatar sm">${esc((s.name || 'ن').trim().charAt(0))}</div><div><h3 style="margin:0">${esc(s.name)}</h3>
             <div class="meta"><span>${s.governorate ? esc(s.governorate) : 'فريق نَبْض'}</span>${s.blood_type ? `<span>${esc(s.blood_type)}</span>` : ''}<span>${timeAgo(s.created_at)}</span></div>
-          </div>
+          </div></div>
           ${s.source === 'platform' ? '<span class="badge gold">فريق نَبْض</span>' : '<span class="badge">متبرع</span>'}
         </div>
         <p style="font-size:14px">${esc(s.body)}</p>
@@ -1067,44 +1103,297 @@ async function pageStories(app) {
 }
 
 /* ================= ADMIN ================= */
+const adminSess = {
+  get token() { return sessionStorage.getItem('nabd_admin_token') || ''; },
+  set token(v) { sessionStorage.setItem('nabd_admin_token', v || ''); },
+  get expires() { return Number(sessionStorage.getItem('nabd_admin_exp') || 0); },
+  set expires(v) { sessionStorage.setItem('nabd_admin_exp', String(v || 0)); },
+  get password() { return sessionStorage.getItem('nabd_admin_pw') || ''; },
+  set password(v) { sessionStorage.setItem('nabd_admin_pw', v || ''); },
+  clear() { this.token = ''; this.expires = 0; this.password = ''; },
+  live() { return !!this.token && this.expires > Date.now() + 3000; },
+};
+
+const ADMIN_TABS = [
+  ['requests', 'الطلبات'],
+  ['users', 'المستخدمين'],
+  ['donors', 'المتبرعين'],
+  ['centers', 'المراكز'],
+  ['stories', 'القصص'],
+  ['notifications', 'الإشعارات'],
+];
+
+const ADMIN_FIELDS = {
+  requests: [
+    ['hospital_name', 'المستشفى'], ['blood_type', 'الفصيلة'], ['units', 'الأكياس'],
+    ['urgency', 'الاستعجال'], ['governorate', 'المحافظة'], ['city', 'المدينة'],
+    ['status', 'الحالة'], ['notes', 'ملاحظات'],
+  ],
+  users: [
+    ['name', 'الاسم'], ['phone', 'الموبايل'], ['role', 'الدور'], ['blood_type', 'الفصيلة'],
+    ['governorate', 'المحافظة'], ['city', 'المدينة'], ['verified', 'موثّق'], ['available', 'متاح'],
+  ],
+  donors: [
+    ['name', 'الاسم'], ['phone', 'الموبايل'], ['blood_type', 'الفصيلة'],
+    ['governorate', 'المحافظة'], ['city', 'المدينة'], ['available', 'متاح'],
+  ],
+  centers: [['name', 'الاسم'], ['governorate', 'المحافظة'], ['city', 'المدينة'], ['address', 'العنوان'], ['hours', 'المواعيد']],
+  stories: [['name', 'الاسم'], ['body', 'النص'], ['approved', 'منشورة']],
+  notifications: [['title', 'العنوان'], ['body', 'النص']],
+};
+
+async function adminApi(path, opts = {}) {
+  const res = await fetch('/api/admin' + path, {
+    credentials: 'same-origin',
+    headers: {
+      'content-type': 'application/json',
+      'x-nabd-client': '1',
+      'x-admin-token': adminSess.token,
+    },
+    method: opts.method || 'GET',
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = {};
+  try { data = await res.json(); } catch (e) { data = {}; }
+  if (res.status === 401 && opts.gate !== false) {
+    adminSess.clear();
+  }
+  if (!res.ok) {
+    const e = new Error(data.error || 'حصل خطأ');
+    e.status = res.status;
+    throw e;
+  }
+  return data;
+}
+
+function adminCountdown(until) {
+  const left = Math.max(0, Math.floor((until - Date.now()) / 1000));
+  const m = String(Math.floor(left / 60)).padStart(2, '0');
+  const s = String(left % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
 async function pageAdmin(app) {
-  if (!state.user) { app.innerHTML = `<section class="section">${requireLogin('عشان تدخل لوحة الإدارة')}</section>`; return; }
-  if (state.user.role !== 'admin') {
-    app.innerHTML = `<section class="section"><div class="notice red">الصفحة دي للإدارة بس.</div></section>`;
+  app.innerHTML = '<div class="skeleton" style="height:160px"></div>';
+  let stateData;
+  try {
+    stateData = await adminApi('/state', { gate: false });
+  } catch (e) {
+    app.innerHTML = `<div class="notice red">${esc(e.message)}</div>`;
     return;
   }
+
+  if (!stateData.configured) return adminSetupScreen(app, stateData);
+  if (!adminSess.live()) return adminGateScreen(app, stateData);
+  return adminDashboard(app, stateData);
+}
+
+function adminSetupScreen(app, stateData) {
+  app.innerHTML = `
+    <section class="section" style="max-width:520px;margin:0 auto">
+      <div class="section-head"><div><h2>إعداد لوحة الإدارة</h2><p>أول مرة — اختار باسورد الإدارة بنفسك</p></div></div>
+      <div class="notice">الباسورد ده بيتخزن مشفّر (PBKDF2 + salt) على السيرفر، وبيتطلب قبل أي تعديل أو حذف. محدش يقدر يقراه، ولا هو مكتوب في الكود.</div>
+      ${stateData.signed_in ? '' : `<div class="notice red" style="margin-top:10px">سجّل دخول بحسابك الأول عشان تظبط الباسورد. <a href="#/login" style="color:var(--gold)">تسجيل الدخول</a></div>`}
+      <form class="form card" id="adminSetupForm" style="margin-top:14px">
+        <div class="field"><label>باسورد الإدارة</label><input class="input" type="password" name="password" minlength="8" required autocomplete="new-password" /></div>
+        <div class="field"><label>تأكيد الباسورد</label><input class="input" type="password" name="confirm" minlength="8" required autocomplete="new-password" /></div>
+        <button class="btn btn-primary btn-block" type="submit" ${stateData.signed_in ? '' : 'disabled'}>حفظ وفتح اللوحة</button>
+      </form>
+    </section>`;
+  const form = $('#adminSetupForm');
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target).entries());
+    if (data.password !== data.confirm) return toast('الباسوردين مش متطابقين', 'bad');
+    try {
+      const res = await adminApi('/setup', { method: 'POST', body: { password: data.password }, gate: false });
+      adminSess.token = res.token;
+      adminSess.expires = Date.parse(res.expires_at);
+      adminSess.password = data.password;
+      toast('تم إعداد باسورد الإدارة ✅');
+      render();
+    } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
+function adminGateScreen(app, stateData) {
+  app.innerHTML = `
+    <section class="section" style="max-width:460px;margin:0 auto">
+      <div class="section-head"><div><h2>لوحة الإدارة</h2><p>محمية بباسورد — الجلسة ٥ دقايق</p></div></div>
+      ${stateData.failures ? `<div class="notice" style="margin-bottom:10px">محاولات فاشلة مسجلة: ${stateData.failures}</div>` : ''}
+      <form class="form card" id="adminGateForm">
+        <div class="field"><label>باسورد الإدارة</label><input class="input" type="password" name="password" required autocomplete="current-password" autofocus /></div>
+        <button class="btn btn-primary btn-block" type="submit">دخول</button>
+      </form>
+      <p style="font-size:12.5px;margin-top:12px">نسيت الباسورد؟ مفيش استرجاع تلقائي — لازم يتصفّر من مالك الموقع.</p>
+    </section>`;
+  $('#adminGateForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pass = new FormData(e.target).get('password');
+    const btn = e.target.querySelector('button');
+    btn.disabled = true;
+    try {
+      const res = await adminApi('/gate', { method: 'POST', body: { password: pass }, gate: false });
+      adminSess.token = res.token;
+      adminSess.expires = Date.parse(res.expires_at);
+      adminSess.password = pass;
+      toast('أهلًا — الجلسة مفتوحة ٥ دقايق');
+      render();
+    } catch (err) {
+      toast(err.message, 'bad');
+      btn.disabled = false;
+    }
+  });
+}
+
+async function adminDashboard(app, stateData) {
+  const tab = adminDashboard.tab || 'requests';
   app.innerHTML = `
     <section class="section">
-      <div class="section-head"><div><h2>لوحة الإدارة</h2><p>توثيق حسابات المستشفيات والمراكز</p></div></div>
-      <div id="adminList"><div class="skeleton" style="height:120px"></div></div>
+      <div class="section-head">
+        <div><h2>لوحة الإدارة</h2><p>تعديل وحذف كل حاجة — الباسورد مطلوب، والجلسة بتقفل بعد ٥ دقايق</p></div>
+        <div class="row">
+          <span class="badge gold" id="adminTimer">⏳ ٥:٠٠</span>
+          <button class="btn btn-ghost btn-sm" id="adminPwBtn">تغيير الباسورد</button>
+          <button class="btn btn-ghost btn-sm" id="adminLockBtn">قفل</button>
+        </div>
+      </div>
+      <div class="tabs" id="adminTabs">
+        ${ADMIN_TABS.map(([k, label]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${label}</button>`).join('')}
+      </div>
+      <div id="adminBody"><div class="skeleton" style="height:120px"></div></div>
     </section>`;
+
+  $('#adminTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    adminDashboard.tab = b.dataset.tab;
+    render();
+  });
+  $('#adminLockBtn').addEventListener('click', () => { adminSess.clear(); toast('اتقفلت اللوحة'); render(); });
+  $('#adminPwBtn').addEventListener('click', () => adminPasswordModal());
+
+  const tick = setInterval(() => {
+    const el = $('#adminTimer');
+    if (!el) return clearInterval(tick);
+    if (!adminSess.live()) { clearInterval(tick); adminSess.clear(); render(); return; }
+    el.textContent = '⏳ ' + adminCountdown(adminSess.expires);
+  }, 1000);
+
+  let data;
   try {
-    const data = await api('/admin/hospitals');
-    const items = data.hospitals || [];
-    $('#adminList').innerHTML = items.length ? `<div class="grid grid-2">${items.map((h) => `
-      <div class="card">
-        <div class="card-top">
-          <div><h3 style="margin:0">${esc(h.hospital_name || h.name)}</h3>
-            <div class="meta"><span>${esc(h.name)}</span><span dir="ltr">${esc(h.phone)}</span><span>${esc(h.governorate || '')}</span></div>
-            <div class="meta"><span>ترخيص: ${esc(h.license_no || 'غير مذكور')}</span></div>
-          </div>
-          <span class="badge ${h.verified ? 'normal' : 'urgent'}">${h.verified ? 'موثّق' : 'قيد التحقق'}</span>
-        </div>
-        <div class="card-actions">
-          <button class="btn ${h.verified ? 'btn-ghost' : 'btn-ok'} btn-sm" data-verify="${esc(h.id)}" data-v="${h.verified ? '0' : '1'}">${h.verified ? 'إلغاء التوثيق' : 'توثيق الحساب'}</button>
-        </div>
-      </div>`).join('')}</div>` : emptyBox('مفيش حسابات مستشفيات', 'أي مستشفى يسجل هيظهر هنا للتوثيق.');
-    $$('[data-verify]').forEach((b) => b.addEventListener('click', async () => {
-      b.disabled = true;
-      try {
-        await api(`/admin/hospitals/${b.dataset.verify}/verify`, { method: 'POST', body: { verified: b.dataset.v === '1' } });
-        toast('تم التحديث ✅');
-        render();
-      } catch (e) { toast(e.message, 'bad'); b.disabled = false; }
-    }));
+    data = await adminApi('/data');
   } catch (e) {
-    $('#adminList').innerHTML = `<div class="notice red">${esc(e.message)}</div>`;
+    $('#adminBody').innerHTML = `<div class="notice red">${esc(e.message)}</div>`;
+    return;
   }
+  renderAdminTab(tab, data);
+}
+
+function renderAdminTab(tab, data) {
+  const body = $('#adminBody');
+  const rows = data[tab] || [];
+  if (!rows.length) {
+    body.innerHTML = emptyBox('مفيش بيانات هنا', 'أول ما يبقى فيه عناصر هتظهر هنا للتعديل والحذف.');
+    return;
+  }
+  const preview = (row) => {
+    if (tab === 'requests') return `<b>${esc(row.hospital_name)}</b><div class="meta"><span>${esc(row.blood_type)}</span><span>${esc(row.governorate || '')}</span><span>${esc(row.status)}</span><span>${esc(row.units)} كيس</span></div>`;
+    if (tab === 'users' || tab === 'donors') return `<b>${esc(row.name)}</b><div class="meta"><span dir="ltr">${esc(row.phone)}</span><span>${esc(row.role || '')}</span><span>${esc(row.blood_type || '')}</span><span>${esc(row.governorate || '')}</span></div>`;
+    if (tab === 'centers') return `<b>${esc(row.name)}</b><div class="meta"><span>${esc(row.governorate)}</span><span>${esc(row.city || '')}</span></div>`;
+    if (tab === 'stories') return `<b>${esc(row.name)}</b><div class="meta"><span>${esc((row.body || '').slice(0, 60))}…</span></div>`;
+    return `<b>${esc(row.title)}</b><div class="meta"><span>${esc(row.user_name || '')}</span><span>${esc((row.body || '').slice(0, 50))}</span></div>`;
+  };
+  body.innerHTML = `<div class="grid" style="gap:8px">${rows.map((row) => `
+    <div class="admin-row">
+      <div style="min-width:0">${preview(row)}</div>
+      <div class="row" style="gap:6px">
+        <button class="btn btn-ghost btn-sm" data-edit="${esc(row.id)}">تعديل</button>
+        <button class="btn btn-danger btn-sm" data-del="${esc(row.id)}">حذف</button>
+      </div>
+    </div>`).join('')}</div>`;
+
+  $$('[data-edit]').forEach((b) => b.addEventListener('click', () => adminEditModal(tab, rows.find((r) => r.id === b.dataset.edit))));
+  $$('[data-del]').forEach((b) => b.addEventListener('click', () => adminDeleteFlow(tab, rows.find((r) => r.id === b.dataset.del))));
+}
+
+function adminEditModal(tab, row) {
+  const fields = ADMIN_FIELDS[tab] || [];
+  openModal(`
+    <div class="spread"><h3 style="margin:0">تعديل</h3><button class="link-btn" onclick="closeModal()">إغلاق</button></div>
+    <form class="form" id="adminEditForm" style="margin-top:12px">
+      ${fields.map(([k, label]) => `
+        <div class="field"><label>${label}</label>
+          ${['verified', 'available', 'approved'].includes(k)
+            ? `<select class="input" name="${k}"><option value="1" ${row[k] ? 'selected' : ''}>نعم</option><option value="0" ${!row[k] ? 'selected' : ''}>لأ</option></select>`
+            : k === 'body' || k === 'notes'
+              ? `<textarea class="input" name="${k}">${esc(row[k] || '')}</textarea>`
+              : `<input class="input" name="${k}" value="${esc(row[k] ?? '')}" />`}
+        </div>`).join('')}
+      <div class="notice">الحفظ بيتطلب جلسة الإدارة المفتوحة (الباسورد).</div>
+      <button class="btn btn-primary btn-block" type="submit">حفظ التعديل</button>
+    </form>`);
+  $('#adminEditForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(e.target).entries());
+    const fieldsOut = {};
+    Object.entries(raw).forEach(([k, v]) => {
+      if (['verified', 'available', 'approved'].includes(k)) fieldsOut[k] = Number(v);
+      else if (k === 'units') fieldsOut[k] = Number(v);
+      else fieldsOut[k] = v;
+    });
+    try {
+      await adminApi('/item', { method: 'PATCH', body: { type: tab === 'donors' ? 'users' : tab, id: row.id, fields: fieldsOut } });
+      closeModal();
+      toast('تم التعديل ✅');
+      render();
+    } catch (err) { toast(err.message, 'bad'); }
+  });
+}
+
+async function adminDeleteFlow(tab, row) {
+  const label = row.hospital_name || row.name || row.title || row.id;
+  openModal(`
+    <h3>تأكيد الحذف</h3>
+    <p style="font-size:14px">هتحذف <b>${esc(label)}</b> نهائيًا. الخطوة دي مالهاش رجوع.</p>
+    <div class="row" style="margin-top:12px">
+      <button class="btn btn-danger" id="confirmDel">أيوه احذف</button>
+      <button class="btn btn-ghost" onclick="closeModal()">إلغاء</button>
+    </div>`);
+  $('#confirmDel').addEventListener('click', async () => {
+    const btn = $('#confirmDel');
+    btn.disabled = true;
+    try {
+      await adminApi('/item', { method: 'POST', body: { type: tab, id: row.id } });
+      closeModal();
+      toast('تم الحذف ✅');
+      render();
+    } catch (err) {
+      btn.disabled = false;
+      toast(err.message, 'bad');
+    }
+  });
+}
+
+function adminPasswordModal() {
+  openModal(`
+    <div class="spread"><h3 style="margin:0">تغيير باسورد الإدارة</h3><button class="link-btn" onclick="closeModal()">إغلاق</button></div>
+    <form class="form" id="adminPwForm" style="margin-top:12px">
+      <div class="field"><label>الباسورد الحالي</label><input class="input" type="password" name="old_password" required autocomplete="current-password" /></div>
+      <div class="field"><label>الباسورد الجديد (٨ حروف على الأقل)</label><input class="input" type="password" name="new_password" minlength="8" required autocomplete="new-password" /></div>
+      <button class="btn btn-primary btn-block" type="submit">تغيير</button>
+    </form>`);
+  $('#adminPwForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target).entries());
+    try {
+      await adminApi('/password', { method: 'POST', body: data });
+      adminSess.clear();
+      closeModal();
+      toast('اتغير ✅ — سجّل بالباسورد الجديد');
+      render();
+    } catch (err) { toast(err.message, 'bad'); }
+  });
 }
 
 /* ================= ABOUT ================= */

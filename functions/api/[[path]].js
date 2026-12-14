@@ -62,6 +62,14 @@ async function route({ request, env, path, method, url }) {
   if (path === '/notifications' && method === 'GET') return await listNotifications(env, request);
   if (path === '/notifications/seen' && method === 'POST') return await seenNotifications(env, request);
 
+  if (path === '/admin/state' && method === 'GET') return await adminState(env, request);
+  if (path === '/admin/setup' && method === 'POST') return await adminSetup(env, request);
+  if (path === '/admin/gate' && method === 'POST') return await adminGate(env, request);
+  if (path === '/admin/password' && method === 'POST') return await adminPassword(env, request);
+  if (path === '/admin/data' && method === 'GET') return await adminData(env, request);
+  if (path === '/admin/item' && method === 'PATCH') return await adminUpdate(env, request);
+  if (path === '/admin/item' && method === 'POST') return await adminDelete(env, request);
+
   if (path === '/admin/hospitals' && method === 'GET') return await adminHospitals(env, request);
   m = path.match(/^\/admin\/hospitals\/([A-Za-z0-9_]+)\/verify$/);
   if (m && method === 'POST') return await verifyHospital(env, request, m[1]);
@@ -277,6 +285,26 @@ async function bootstrap(env, request) {
       removed.push({ phone, id, name: u ? u.name : null, requests: mine.length });
     }
     return json({ ok: true, removed });
+  }
+
+  if (action === 'set_request') {
+    const q = await getRequestById(env, String(body.id || ''));
+    if (!q) return err('request not found', 404);
+    Object.assign(q, body.fields || {});
+    await setRequest(env, q);
+    await patchIndex(env, q.id, { units: q.units, status: q.status, notes: q.notes });
+    return json({ ok: true, request: { id: q.id, units: q.units, notes: q.notes } });
+  }
+
+  if (action === 'reset_admin') {
+    await del(env, 'admin:pass');
+    const tokens = await listKeys(env, 'at:');
+    for (const k of tokens) await del(env, k);
+    const logs = await listKeys(env, 'adminlog:');
+    for (const k of logs) await del(env, k);
+    const fails = await listKeys(env, 'adminfail:');
+    for (const k of fails) await del(env, k);
+    return json({ ok: true, cleared: tokens.length + logs.length + fails.length });
   }
 
   if (action === 'cleanup') {
@@ -580,7 +608,7 @@ async function getRequest(env, request, id) {
 
   const out = {
     ...requestView(q, owner),
-    lat: q.lat, lon: q.lon,
+    lat: q.lat, lon: q.lon, notes: q.notes || null, needed_by: q.needed_by || null,
     patient_name: isOwner ? q.patient_name : (q.patient_name ? maskName(q.patient_name) : null),
     is_owner: isOwner,
     fulfilled_at: q.fulfilled_at || null,
@@ -803,4 +831,320 @@ async function verifyHospital(env, request, id) {
   await notify(env, id, 'verified', target.verified ? 'حساب المستشفى اتوثّق ✅' : 'توثيق حساب المستشفى اتشال',
     target.verified ? 'طلبك بقى عليه علامة موثّق.' : 'راجع بياناتك مع الإدارة.', '#/me');
   return json({ ok: true, verified: !!target.verified });
+}
+
+
+/* ------------------------------------------------------------ admin gate + CRUD */
+const ADMIN_SESSION_MS = 5 * 60 * 1000;
+
+async function adminRecord(env) {
+  return await get(env, 'admin:pass');
+}
+
+async function adminTokenOk(env, request) {
+  const token = request.headers.get('x-admin-token') || '';
+  if (!token) return false;
+  const rec = await get(env, 'at:' + token);
+  if (!rec) return false;
+  return Date.parse(rec.expires_at) > Date.now();
+}
+
+async function requireAdmin(env, request) {
+  if (!(await adminTokenOk(env, request))) return { error: err('الجلسة خلصت، اكتب الباسورد تاني', 401) };
+  return { ok: true };
+}
+
+async function logFailure(env, request, kind) {
+  const at = nowIso();
+  const ip = clientIp(request);
+  await put(env, `adminlog:${Date.parse(at)}:${uid('log')}`, { at, ip, kind });
+}
+
+async function adminFailRate(env, request) {
+  const key = 'adminfail:' + clientIp(request);
+  const rec = await get(env, key);
+  const now = Date.now();
+  if (!rec || now - rec.first_at > 15 * 60000) {
+    await put(env, key, { count: 0, first_at: now });
+    return { allowed: true, count: 0 };
+  }
+  return { allowed: rec.count < 5, count: rec.count };
+}
+
+async function bumpFailures(env, request) {
+  const key = 'adminfail:' + clientIp(request);
+  const rec = await get(env, key);
+  const now = Date.now();
+  const count = rec && now - rec.first_at <= 15 * 60000 ? rec.count + 1 : 1;
+  await put(env, key, { count, first_at: rec && now - rec.first_at <= 15 * 60000 ? rec.first_at : now });
+  return count;
+}
+
+async function adminState(env, request) {
+  const rec = await adminRecord(env);
+  const failures = await listKeys(env, 'adminlog:');
+  return json({
+    configured: !!rec,
+    authed: await adminTokenOk(env, request),
+    failures: failures.length,
+    signed_in: !!(await currentUser(env, request)),
+  });
+}
+
+async function adminSetup(env, request) {
+  if (!sameOriginOk(request)) return err('bad origin', 403);
+  const existing = await adminRecord(env);
+  if (existing) return err('الباسورد متظبط بالفعل', 409);
+  const user = await currentUser(env, request);
+  if (!user) return err('سجّل دخول بحسابك الأول عشان تظبط باسورد الإدارة', 401);
+  const body = await request.json().catch(() => ({}));
+  const pass = String(body.password || '');
+  if (pass.length < 8) return err('الباسورد لازم ٨ حروف أو أكتر');
+  if (pass.length > 200) return err('الباسورد طويل أوي');
+  const salt = randomToken(16);
+  const hash = await hashPassword(pass, salt);
+  await put(env, 'admin:pass', { salt, hash, set_by: user.id, updated_at: nowIso() });
+  const token = randomToken(24);
+  const expires = new Date(Date.now() + ADMIN_SESSION_MS).toISOString();
+  await put(env, 'at:' + token, { user_id: user.id, expires_at: expires });
+  return json({ ok: true, token, expires_at: expires });
+}
+
+async function adminGate(env, request) {
+  if (!sameOriginOk(request)) return err('bad origin', 403);
+  const rec = await adminRecord(env);
+  if (!rec) return err('لسه مفيش باسورد إدارة متظبط', 409);
+  const limit = await adminFailRate(env, request);
+  if (!limit.allowed) {
+    await logFailure(env, request, 'rate_limited');
+    return err('محاولات كتير غلط — استنى ١٥ دقيقة', 429);
+  }
+  const body = await request.json().catch(() => ({}));
+  const pass = String(body.password || '');
+  const hash = await hashPassword(pass, rec.salt);
+  if (hash !== rec.hash) {
+    const count = await bumpFailures(env, request);
+    await logFailure(env, request, 'wrong_password');
+    return err(`الباسورد غلط (محاولة ${count} من ٥)`, 401);
+  }
+  const user = await currentUser(env, request);
+  const token = randomToken(24);
+  const expires = new Date(Date.now() + ADMIN_SESSION_MS).toISOString();
+  await put(env, 'at:' + token, { user_id: user ? user.id : null, expires_at: expires });
+  await put(env, 'adminfail:' + clientIp(request), { count: 0, first_at: Date.now() });
+  return json({ ok: true, token, expires_at: expires, ttl_seconds: ADMIN_SESSION_MS / 1000 });
+}
+
+async function adminPassword(env, request) {
+  const gate = await requireAdmin(env, request);
+  if (gate.error) return gate.error;
+  if (!sameOriginOk(request)) return err('bad origin', 403);
+  const rec = await adminRecord(env);
+  if (!rec) return err('لسه مفيش باسورد', 409);
+  const body = await request.json().catch(() => ({}));
+  const oldPass = String(body.old_password || '');
+  const newPass = String(body.new_password || '');
+  if (newPass.length < 8) return err('الباسورد الجديد لازم ٨ حروف أو أكتر');
+  const hashOld = await hashPassword(oldPass, rec.salt);
+  if (hashOld !== rec.hash) {
+    await bumpFailures(env, request);
+    await logFailure(env, request, 'wrong_password_change');
+    return err('الباسورد القديم غلط', 401);
+  }
+  const salt = randomToken(16);
+  await put(env, 'admin:pass', { salt, hash: await hashPassword(newPass, salt), updated_at: nowIso(), set_by: rec.set_by || null });
+  return json({ ok: true });
+}
+
+function publicAdminUser(u) {
+  return {
+    id: u.id, name: u.name, phone: u.phone, role: u.role, blood_type: u.blood_type,
+    governorate: u.governorate, city: u.city, verified: u.verified ? 1 : 0,
+    available: u.available ? 1 : 0, donations_count: u.donations_count || 0,
+    demo: u.demo ? 1 : 0, created_at: u.created_at,
+  };
+}
+
+async function adminData(env, request) {
+  const gate = await requireAdmin(env, request);
+  if (gate.error) return gate.error;
+  const [users, requests, centers, stories] = await Promise.all([allUsers(env), allRequests(env), allCenters(env), allStories(env)]);
+  const notifications = [];
+  for (const u of users.slice(0, 60)) {
+    const notes = await notificationsOf(env, u.id);
+    notes.slice(0, 6).forEach((n) => notifications.push({ ...n, user_name: u.name }));
+  }
+  notifications.sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+  const failures = await listKeys(env, 'adminlog:');
+  return json({
+    users: users.map(publicAdminUser),
+    donors: users.filter((u) => u.role === 'donor').map(publicAdminUser),
+    requests: requests.map((q) => ({
+      id: q.id, user_id: q.user_id, hospital_name: q.hospital_name, blood_type: q.blood_type,
+      units: q.units, urgency: q.urgency, governorate: q.governorate, city: q.city,
+      status: q.status, notes: q.notes, demo: q.demo ? 1 : 0, created_at: q.created_at,
+    })),
+    centers: centers.map((c) => ({ id: c.id, name: c.name, governorate: c.governorate, city: c.city, address: c.address, hours: c.hours })),
+    stories: stories.map((x) => ({ id: x.id, name: x.name, body: x.body, approved: x.approved, created_at: x.created_at })),
+    notifications: notifications.slice(0, 80),
+    failure_count: failures.length,
+  });
+}
+
+const ADMIN_FIELDS = {
+  requests: ['hospital_name', 'blood_type', 'units', 'urgency', 'governorate', 'city', 'status', 'notes', 'patient_name'],
+  users: ['name', 'phone', 'role', 'blood_type', 'governorate', 'city', 'verified', 'available', 'hospital_name', 'license_no'],
+  centers: ['name', 'governorate', 'city', 'address', 'hours'],
+  stories: ['name', 'body', 'approved'],
+  notifications: ['title', 'body'],
+};
+
+async function adminUpdate(env, request) {
+  const gate = await requireAdmin(env, request);
+  if (gate.error) return gate.error;
+  if (!sameOriginOk(request)) return err('bad origin', 403);
+  const body = await request.json().catch(() => ({}));
+  const type = String(body.type || '');
+  const id = String(body.id || '');
+  const fields = body.fields || {};
+  const allow = ADMIN_FIELDS[type];
+  if (!allow) return err('نوع غير معروف', 400);
+  if (!id) return err('مفيش معرّف', 400);
+
+  if (type === 'requests') {
+    const q = await getRequestById(env, id);
+    if (!q) return err('الطلب مش موجود', 404);
+    for (const k of allow) if (k in fields) q[k] = k === 'units' ? Math.min(Math.max(Number(fields[k]) || 1, 1), 20) : fields[k];
+    await setRequest(env, q);
+    await patchIndex(env, id, { hospital_name: q.hospital_name, blood_type: q.blood_type, units: q.units, urgency: q.urgency, governorate: q.governorate, city: q.city, status: q.status });
+    return json({ ok: true, item: q });
+  }
+
+  if (type === 'users') {
+    const u = await get(env, keys.user(id));
+    if (!u) return err('المستخدم مش موجود', 404);
+    const oldPhone = u.phone;
+    for (const k of allow) if (k in fields) u[k] = fields[k];
+    if (u.phone !== oldPhone) {
+      await del(env, keys.phone(oldPhone));
+      await put(env, keys.phone(u.phone), u.id);
+    }
+    await put(env, keys.user(id), u);
+    return json({ ok: true, item: publicAdminUser(u) });
+  }
+
+  if (type === 'centers') {
+    const c = await get(env, keys.center(id));
+    if (!c) return err('المركز مش موجود', 404);
+    for (const k of allow) if (k in fields) c[k] = fields[k];
+    await put(env, keys.center(id), c);
+    return json({ ok: true, item: c });
+  }
+
+  if (type === 'stories') {
+    const names = await listKeys(env, 'y:');
+    let found = null;
+    for (const n of names) {
+      const st = await get(env, n);
+      if (st && st.id === id) { found = { key: n, story: st }; break; }
+    }
+    if (!found) return err('القصة مش موجودة', 404);
+    for (const k of allow) if (k in fields) found.story[k] = fields[k];
+    await put(env, found.key, found.story);
+    return json({ ok: true, item: found.story });
+  }
+
+  if (type === 'notifications') {
+    const users = await allUsers(env);
+    for (const u of users) {
+      const notes = await notificationsOf(env, u.id);
+      const n = notes.find((x) => x.id === id);
+      if (n) {
+        for (const k of allow) if (k in fields) n[k] = fields[k];
+        await put(env, keys.notification(u.id, n.created_at, n.id), n);
+        return json({ ok: true, item: n });
+      }
+    }
+    return err('الإشعار مش موجود', 404);
+  }
+
+  return err('نوع غير معروف', 400);
+}
+
+async function adminDelete(env, request) {
+  const gate = await requireAdmin(env, request);
+  if (gate.error) return gate.error;
+  if (!sameOriginOk(request)) return err('bad origin', 403);
+  const body = await request.json().catch(() => ({}));
+  const type = String(body.type || '');
+  const id = String(body.id || '');
+  if (!type || !id) return err('ناقص بيانات', 400);
+
+  if (type === 'requests') {
+    const q = await getRequestById(env, id);
+    if (!q) return err('الطلب مش موجود', 404);
+    for (const did of q.responder_ids || []) {
+      await del(env, keys.response(id, did));
+      await del(env, keys.donorIndex(did, id));
+    }
+    await del(env, keys.request(q.created_at, id));
+    await del(env, keys.requestById(id));
+    const index = await getIndex(env);
+    index.items = (index.items || []).filter((x) => x.id !== id);
+    await putIndex(env, index);
+    return json({ ok: true, deleted: id });
+  }
+
+  if (type === 'users' || type === 'donors') {
+    const u = await get(env, keys.user(id));
+    if (!u) return err('المستخدم مش موجود', 404);
+    const index = await getIndex(env);
+    const mine = (index.items || []).filter((q) => q.user_id === id);
+    for (const q of mine) {
+      for (const did of (await getRequestById(env, q.id) || {}).responder_ids || []) {
+        await del(env, keys.response(q.id, did));
+        await del(env, keys.donorIndex(did, q.id));
+      }
+      await del(env, keys.request(q.created_at, q.id));
+      await del(env, keys.requestById(q.id));
+    }
+    index.items = (index.items || []).filter((q) => q.user_id !== id);
+    await putIndex(env, index);
+    const notes = await listKeys(env, `n:${id}:`);
+    for (const k of notes) await del(env, k);
+    const resp = await listKeys(env, `d:${id}:`);
+    for (const k of resp) await del(env, k);
+    await del(env, keys.phone(u.phone));
+    await del(env, keys.user(id));
+    return json({ ok: true, deleted: id, requests: mine.length });
+  }
+
+  if (type === 'centers') {
+    await del(env, keys.center(id));
+    return json({ ok: true, deleted: id });
+  }
+
+  if (type === 'stories') {
+    const names = await listKeys(env, 'y:');
+    for (const n of names) {
+      const st = await get(env, n);
+      if (st && st.id === id) { await del(env, n); return json({ ok: true, deleted: id }); }
+    }
+    return err('القصة مش موجودة', 404);
+  }
+
+  if (type === 'notifications') {
+    const users = await allUsers(env);
+    for (const u of users) {
+      const notes = await notificationsOf(env, u.id);
+      const n = notes.find((x) => x.id === id);
+      if (n) {
+        await del(env, keys.notification(u.id, n.created_at, n.id));
+        return json({ ok: true, deleted: id });
+      }
+    }
+    return err('الإشعار مش موجود', 404);
+  }
+
+  return err('نوع غير معروف', 400);
 }
