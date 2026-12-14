@@ -163,3 +163,5 @@ textarea.input{min-height:96px;resize:vertical}
   body{padding-bottom:96px}
   .hero{padding:20px}
 }
+
+[hidden]{display:none !important}

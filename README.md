@@ -3,7 +3,7 @@
 منصة مصرية لربط طلبات الدم العاجلة بأقرب المتبرعين المتوافقين معاهم.
 
 - الموقع: https://nabd-a4z.pages.dev
-- الاستضافة: Cloudflare Pages + Pages Functions + D1
+- الاستضافة: Cloudflare Pages + Pages Functions + Workers KV (قاعدة بيانات مستندات)
 
 ## إيه اللي بيعمله
 
@@ -37,7 +37,8 @@
 public/                 واجهة SPA (HTML/CSS/JS) + vendor (Leaflet, QR)
 functions/api/[[path]].js  راوتر الـ API
 functions/lib/util.js      أدوات مشتركة (تشفير، توافق فصائل، مسافات)
-functions/lib/schema.js    سكيما D1 + بيانات المراكز والقصص
+functions/lib/store.js     طبقة التخزين على Workers KV
+functions/lib/schema.js    بيانات المراكز والقصص الأولية
 ```
 
 ## API
