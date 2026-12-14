@@ -224,3 +224,40 @@ a,button{-webkit-tap-highlight-color:transparent}
 
 .credit{font-size:11.5px;color:var(--muted-2);align-self:center}
 .foot-links{align-items:center}
+
+/* ================= site-wide photo backdrop ================= */
+body{background:#07060a}
+body::before{
+  content:'';position:fixed;inset:0;z-index:-3;
+  background:url('img/band.webp') center/cover no-repeat;
+  opacity:.55;filter:saturate(.85) contrast(1.05);
+  transform:translateZ(0);
+}
+body::after{
+  content:'';position:fixed;inset:0;z-index:-2;
+  background:
+    radial-gradient(90% 60% at 80% 0%, rgba(225,29,72,.20), transparent 60%),
+    linear-gradient(180deg, rgba(7,6,10,.80) 0%, rgba(7,6,10,.90) 45%, rgba(7,6,10,.95) 100%);
+}
+.orbs{z-index:-1}
+.orbs span{opacity:.35}
+.card{
+  background:linear-gradient(180deg, rgba(20,17,26,.62), rgba(14,12,19,.52));
+  backdrop-filter:blur(8px);
+  -webkit-backdrop-filter:blur(8px);
+}
+.list-item,.stat,.step{background:rgba(16,13,22,.55);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.empty{background:rgba(12,10,17,.45);backdrop-filter:blur(6px)}
+.notif-panel{background:rgba(18,15,25,.92)}
+.modal-box{background:rgba(20,17,27,.96)}
+.site-foot{background:rgba(7,6,11,.72);backdrop-filter:blur(8px)}
+.hero-photo{box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.band{background:rgba(10,8,14,.35)}
+@media (max-width:760px){
+  body::before{
+    background-image:url('img/band-mobile.webp');
+    background-attachment:scroll;
+    opacity:.45;
+  }
+  .card{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+}
