@@ -78,7 +78,7 @@ function paintHeader() {
   const bell = $('#bellBtn');
   bell.hidden = !state.user;
   const adminBtn = $('#adminBtn');
-  if (adminBtn) adminBtn.hidden = false;
+  if (adminBtn) adminBtn.hidden = !state.user;
   $('#bellDot').hidden = !state.unread;
   $$('[data-nav]').forEach((a) => a.classList.toggle('active', isActiveNav(a.dataset.nav)));
 }
