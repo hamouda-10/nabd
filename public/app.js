@@ -16,6 +16,12 @@ function fmtDate(iso) {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' });
 }
+function fmtTime(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })} — ${d.toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}`;
+}
 function timeAgo(iso) {
   if (!iso) return '';
   const diff = (Date.now() - new Date(iso).getTime()) / 1000;
@@ -71,6 +77,8 @@ function paintHeader() {
   }
   const bell = $('#bellBtn');
   bell.hidden = !state.user;
+  const adminBtn = $('#adminBtn');
+  if (adminBtn) adminBtn.hidden = false;
   $('#bellDot').hidden = !state.unread;
   $$('[data-nav]').forEach((a) => a.classList.toggle('active', isActiveNav(a.dataset.nav)));
 }
@@ -287,7 +295,7 @@ async function pageHome(app) {
       <img src="img/transfusion-800.webp"
            srcset="img/transfusion-480.webp 480w, img/transfusion-800.webp 800w, img/transfusion-1000.webp 1000w"
            sizes="(max-width: 820px) 92vw, 44vw"
-           alt="نقل دم في مستشفى" loading="lazy" decoding="async" width="1000" height="563" />
+           alt="كيس دم متبرع به جاهز للنقل" loading="lazy" decoding="async" width="1000" height="563" />
       <div class="photo-card-body">
         <h3>التبرع بياخد ١٠–١٥ دقيقة</h3>
         <p>كيس واحد ممكن يساعد لحد ٣ مرضى. جسمك بيعوّض السوائل في ساعات، وخلايا الدم الحمراء بترجع طبيعية خلال أسابيع.</p>
@@ -842,7 +850,7 @@ async function pageMe(app) {
             <div class="card-actions">
               <button class="btn ${u.available ? 'btn-ok' : 'btn-ghost'} btn-sm" id="availBtn">${u.available ? 'متاح للتبرع ✅' : 'مش متاح دلوقتي'}</button>
               <a class="btn btn-ghost btn-sm" href="#/feed">طلبات تناسبني</a>
-              ${u.role === 'admin' ? '<a class="btn btn-gold btn-sm" href="#/admin">لوحة الإدارة</a>' : ''}
+              <a class="btn btn-gold btn-sm" href="#/admin">لوحة الإدارة</a>
               <button class="btn btn-ghost btn-sm" id="logoutBtn">خروج</button>
             </div>
           </div>
@@ -1121,6 +1129,7 @@ const ADMIN_TABS = [
   ['centers', 'المراكز'],
   ['stories', 'القصص'],
   ['notifications', 'الإشعارات'],
+  ['security', 'محاولات الدخول'],
 ];
 
 const ADMIN_FIELDS = {
@@ -1161,6 +1170,7 @@ async function adminApi(path, opts = {}) {
   if (!res.ok) {
     const e = new Error(data.error || 'حصل خطأ');
     e.status = res.status;
+    e.wait_seconds = data.wait_seconds || 0;
     throw e;
   }
   return data;
@@ -1184,6 +1194,11 @@ async function pageAdmin(app) {
   }
 
   if (!stateData.configured) return adminSetupScreen(app, stateData);
+  if (stateData.token) {
+    adminSess.token = stateData.token;
+    adminSess.expires = Date.parse(stateData.expires_at);
+    return adminDashboard(app, stateData);
+  }
   if (!adminSess.live()) return adminGateScreen(app, stateData);
   return adminDashboard(app, stateData);
 }
@@ -1193,11 +1208,12 @@ function adminSetupScreen(app, stateData) {
     <section class="section" style="max-width:520px;margin:0 auto">
       <div class="section-head"><div><h2>إعداد لوحة الإدارة</h2><p>أول مرة — اختار باسورد الإدارة بنفسك</p></div></div>
       <div class="notice">الباسورد ده بيتخزن مشفّر (PBKDF2 + salt) على السيرفر، وبيتطلب قبل أي تعديل أو حذف. محدش يقدر يقراه، ولا هو مكتوب في الكود.</div>
-      ${stateData.signed_in ? '' : `<div class="notice red" style="margin-top:10px">سجّل دخول بحسابك الأول عشان تظبط الباسورد. <a href="#/login" style="color:var(--gold)">تسجيل الدخول</a></div>`}
+      <div class="notice" style="margin-top:8px;font-size:13px">٤ أرقام سهلة التخمين — ٦ خانات (أرقام أو حروف) أأمن بكتير. اختيارك.</div>
+      ${stateData.signed_in ? (stateData.is_admin ? '' : `<div class="notice red" style="margin-top:10px">الإعداد متاح لحساب مالك الموقع بس.</div>`) : `<div class="notice red" style="margin-top:10px">سجّل دخول بحسابك الأول عشان تظبط الباسورد. <a href="#/login" style="color:var(--gold)">تسجيل الدخول</a></div>`}
       <form class="form card" id="adminSetupForm" style="margin-top:14px">
-        <div class="field"><label>باسورد الإدارة</label><input class="input" type="password" name="password" minlength="8" required autocomplete="new-password" /></div>
-        <div class="field"><label>تأكيد الباسورد</label><input class="input" type="password" name="confirm" minlength="8" required autocomplete="new-password" /></div>
-        <button class="btn btn-primary btn-block" type="submit" ${stateData.signed_in ? '' : 'disabled'}>حفظ وفتح اللوحة</button>
+        <div class="field"><label>باسورد الإدارة (٤ خانات على الأقل — أرقام أو حروف)</label><input class="input" type="password" name="password" minlength="4" required autocomplete="new-password" inputmode="numeric" /></div>
+        <div class="field"><label>تأكيد الباسورد</label><input class="input" type="password" name="confirm" minlength="4" required autocomplete="new-password" inputmode="numeric" /></div>
+        <button class="btn btn-primary btn-block" type="submit" ${stateData.signed_in && stateData.is_admin ? '' : 'disabled'}>حفظ وفتح اللوحة</button>
       </form>
     </section>`;
   const form = $('#adminSetupForm');
@@ -1220,11 +1236,13 @@ function adminGateScreen(app, stateData) {
   app.innerHTML = `
     <section class="section" style="max-width:460px;margin:0 auto">
       <div class="section-head"><div><h2>لوحة الإدارة</h2><p>محمية بباسورد — الجلسة ٥ دقايق</p></div></div>
+      ${stateData.trusted_device ? '<div class="notice" style="margin-bottom:10px">الجهاز ده موثوق — الدخول بيتم على طول من غير باسورد.</div>' : ''}
       ${stateData.failures ? `<div class="notice" style="margin-bottom:10px">محاولات فاشلة مسجلة: ${stateData.failures}</div>` : ''}
       <form class="form card" id="adminGateForm">
         <div class="field"><label>باسورد الإدارة</label><input class="input" type="password" name="password" required autocomplete="current-password" autofocus /></div>
         <button class="btn btn-primary btn-block" type="submit">دخول</button>
       </form>
+      <p style="font-size:12.5px;margin-top:10px" id="gateHint">غلط ٥ مرات = استنى ٣٠ ثانية بس، وبعدها تكمل عادي.</p>
       <p style="font-size:12.5px;margin-top:12px">نسيت الباسورد؟ مفيش استرجاع تلقائي — لازم يتصفّر من مالك الموقع.</p>
     </section>`;
   $('#adminGateForm').addEventListener('submit', async (e) => {
@@ -1242,6 +1260,16 @@ function adminGateScreen(app, stateData) {
     } catch (err) {
       toast(err.message, 'bad');
       btn.disabled = false;
+      const wait = Number(err.wait_seconds || 0);
+      if (wait > 0) {
+        let left = wait;
+        const hint = $('#gateHint');
+        const timer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) { clearInterval(timer); if (hint) hint.textContent = 'تقدر تجرب تاني دلوقتي.'; return; }
+          if (hint) hint.textContent = `استنى ${left} ثانية…`;
+        }, 1000);
+      }
     }
   });
 }
@@ -1295,6 +1323,16 @@ function renderAdminTab(tab, data) {
   const rows = data[tab] || [];
   if (!rows.length) {
     body.innerHTML = emptyBox('مفيش بيانات هنا', 'أول ما يبقى فيه عناصر هتظهر هنا للتعديل والحذف.');
+    return;
+  }
+  if (tab === 'security') {
+    const rowsSec = data.security || [];
+    body.innerHTML = rowsSec.length
+      ? `<div class="grid" style="gap:8px">${rowsSec.map((f) => `
+        <div class="admin-row">
+          <div style="min-width:0"><b dir="ltr">${esc(f.ip || '—')}</b><div class="meta"><span>${esc(fmtTime(f.at))}</span><span>${esc(f.kind === 'wrong_password' ? 'باسورد غلط' : f.kind === 'rate_limited' ? 'محاولة مقفولة' : f.kind === 'wrong_password_change' ? 'باسورد قديم غلط' : f.kind)}</span></div></div>
+        </div>`).join('')}</div>`
+      : emptyBox('مفيش محاولات فاشلة', 'كل محاولات الدخول للوحة كانت ناجحة.');
     return;
   }
   const preview = (row) => {
@@ -1380,7 +1418,7 @@ function adminPasswordModal() {
     <div class="spread"><h3 style="margin:0">تغيير باسورد الإدارة</h3><button class="link-btn" onclick="closeModal()">إغلاق</button></div>
     <form class="form" id="adminPwForm" style="margin-top:12px">
       <div class="field"><label>الباسورد الحالي</label><input class="input" type="password" name="old_password" required autocomplete="current-password" /></div>
-      <div class="field"><label>الباسورد الجديد (٨ حروف على الأقل)</label><input class="input" type="password" name="new_password" minlength="8" required autocomplete="new-password" /></div>
+      <div class="field"><label>الباسورد الجديد (٤ خانات على الأقل)</label><input class="input" type="password" name="new_password" minlength="4" required autocomplete="new-password" /></div>
       <button class="btn btn-primary btn-block" type="submit">تغيير</button>
     </form>`);
   $('#adminPwForm').addEventListener('submit', async (e) => {

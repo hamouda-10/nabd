@@ -836,6 +836,10 @@ async function verifyHospital(env, request, id) {
 
 /* ------------------------------------------------------------ admin gate + CRUD */
 const ADMIN_SESSION_MS = 5 * 60 * 1000;
+const ADMIN_DEVICE_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
+const ADMIN_GATE_DELAY_MS = 700;               // fixed slowdown on every password check
+const ADMIN_FAIL_WINDOW_MS = 10 * 60 * 1000;   // window in which 5 wrong tries are counted
+const ADMIN_LOCK_MS = 30 * 1000;               // short pause after 5 wrong tries
 
 async function adminRecord(env) {
   return await get(env, 'admin:pass');
@@ -854,40 +858,95 @@ async function requireAdmin(env, request) {
   return { ok: true };
 }
 
+function adminDeviceCookie(token) {
+  return `nabd_admin_device=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${ADMIN_DEVICE_MAX_AGE}`;
+}
+
+async function issueAdminDevice(env, request, userId) {
+  const token = randomToken(32);
+  await put(env, 'adev:' + token, {
+    user_id: userId || null,
+    created_at: nowIso(),
+    ip: clientIp(request),
+    ua: String(request.headers.get('user-agent') || '').slice(0, 160),
+  });
+  return token;
+}
+
+async function adminDeviceToken(env, request) {
+  const token = parseCookies(request)['nabd_admin_device'] || '';
+  if (!token) return '';
+  const rec = await get(env, 'adev:' + token);
+  return rec ? token : '';
+}
+
 async function logFailure(env, request, kind) {
   const at = nowIso();
   const ip = clientIp(request);
-  await put(env, `adminlog:${Date.parse(at)}:${uid('log')}`, { at, ip, kind });
+  await put(env, `adminlog:${Date.parse(at)}:${uid('log')}`, {
+    at, ip, kind, ua: String(request.headers.get('user-agent') || '').slice(0, 120),
+  });
+}
+
+async function recentFailures(env, limit = 25) {
+  const names = await listKeys(env, 'adminlog:');
+  const latest = names.sort().slice(-limit).reverse();
+  const rows = await Promise.all(latest.map((n) => get(env, n)));
+  return rows.filter(Boolean);
 }
 
 async function adminFailRate(env, request) {
   const key = 'adminfail:' + clientIp(request);
   const rec = await get(env, key);
   const now = Date.now();
-  if (!rec || now - rec.first_at > 15 * 60000) {
-    await put(env, key, { count: 0, first_at: now });
-    return { allowed: true, count: 0 };
+  if (!rec) return { allowed: true, count: 0, wait: 0 };
+  if (rec.lock_until && now < rec.lock_until) {
+    return { allowed: false, count: rec.count || 0, wait: Math.max(1, Math.ceil((rec.lock_until - now) / 1000)) };
   }
-  return { allowed: rec.count < 5, count: rec.count };
+  if (rec.lock_until && now >= rec.lock_until) {
+    await put(env, key, { count: 0, first_at: now, lock_until: 0 });
+    return { allowed: true, count: 0, wait: 0 };
+  }
+  if (now - (rec.first_at || 0) > ADMIN_FAIL_WINDOW_MS) {
+    await put(env, key, { count: 0, first_at: now, lock_until: 0 });
+    return { allowed: true, count: 0, wait: 0 };
+  }
+  return { allowed: true, count: rec.count || 0, wait: 0 };
 }
 
 async function bumpFailures(env, request) {
   const key = 'adminfail:' + clientIp(request);
   const rec = await get(env, key);
   const now = Date.now();
-  const count = rec && now - rec.first_at <= 15 * 60000 ? rec.count + 1 : 1;
-  await put(env, key, { count, first_at: rec && now - rec.first_at <= 15 * 60000 ? rec.first_at : now });
+  const stale = !rec || (now - (rec.first_at || 0) > ADMIN_FAIL_WINDOW_MS) || (rec.lock_until && now >= rec.lock_until);
+  const count = stale ? 1 : (rec.count || 0) + 1;
+  const lock_until = count >= 5 ? now + ADMIN_LOCK_MS : 0;
+  await put(env, key, { count, first_at: stale ? now : rec.first_at, lock_until });
   return count;
 }
 
 async function adminState(env, request) {
   const rec = await adminRecord(env);
   const failures = await listKeys(env, 'adminlog:');
+  const me = await currentUser(env, request);
+  const device = await adminDeviceToken(env, request);
+  let token = '';
+  let expires_at = '';
+  if (rec && device) {
+    // a device that signed in correctly before gets a fresh session without retyping
+    token = randomToken(24);
+    expires_at = new Date(Date.now() + ADMIN_SESSION_MS).toISOString();
+    await put(env, 'at:' + token, { user_id: me ? me.id : null, expires_at });
+  }
   return json({
     configured: !!rec,
-    authed: await adminTokenOk(env, request),
+    authed: !!(token || (await adminTokenOk(env, request))),
+    token,
+    expires_at,
+    trusted_device: !!device,
     failures: failures.length,
-    signed_in: !!(await currentUser(env, request)),
+    signed_in: !!me,
+    is_admin: !!(me && me.role === 'admin'),
   });
 }
 
@@ -897,9 +956,10 @@ async function adminSetup(env, request) {
   if (existing) return err('الباسورد متظبط بالفعل', 409);
   const user = await currentUser(env, request);
   if (!user) return err('سجّل دخول بحسابك الأول عشان تظبط باسورد الإدارة', 401);
+  if (user.role !== 'admin') return err('إعداد اللوحة متاح لحساب الإدارة (المالك) بس', 403);
   const body = await request.json().catch(() => ({}));
   const pass = String(body.password || '');
-  if (pass.length < 8) return err('الباسورد لازم ٨ حروف أو أكتر');
+  if (pass.length < 4) return err('الباسورد لازم ٤ خانات أو أكتر');
   if (pass.length > 200) return err('الباسورد طويل أوي');
   const salt = randomToken(16);
   const hash = await hashPassword(pass, salt);
@@ -907,32 +967,42 @@ async function adminSetup(env, request) {
   const token = randomToken(24);
   const expires = new Date(Date.now() + ADMIN_SESSION_MS).toISOString();
   await put(env, 'at:' + token, { user_id: user.id, expires_at: expires });
-  return json({ ok: true, token, expires_at: expires });
+  const device = await issueAdminDevice(env, request, user.id);
+  return json({ ok: true, token, expires_at: expires }, 200, { 'set-cookie': adminDeviceCookie(device) });
 }
 
 async function adminGate(env, request) {
   if (!sameOriginOk(request)) return err('bad origin', 403);
   const rec = await adminRecord(env);
   if (!rec) return err('لسه مفيش باسورد إدارة متظبط', 409);
-  const limit = await adminFailRate(env, request);
-  if (!limit.allowed) {
-    await logFailure(env, request, 'rate_limited');
-    return err('محاولات كتير غلط — استنى ١٥ دقيقة', 429);
+  const trusted = await adminDeviceToken(env, request);
+  if (!trusted) {
+    const limit = await adminFailRate(env, request);
+    if (!limit.allowed) {
+      await logFailure(env, request, 'rate_limited');
+      return json({ error: `محاولات كتير — استنى ${limit.wait} ثانية وجرب تاني`, wait_seconds: limit.wait }, 429);
+    }
   }
+  await new Promise((resolve) => setTimeout(resolve, ADMIN_GATE_DELAY_MS));
   const body = await request.json().catch(() => ({}));
   const pass = String(body.password || '');
   const hash = await hashPassword(pass, rec.salt);
   if (hash !== rec.hash) {
     const count = await bumpFailures(env, request);
     await logFailure(env, request, 'wrong_password');
+    const after = await adminFailRate(env, request);
+    if (!after.allowed) {
+      return json({ error: `الباسورد غلط ${count} مرات — استنى ${after.wait} ثانية`, wait_seconds: after.wait }, 429);
+    }
     return err(`الباسورد غلط (محاولة ${count} من ٥)`, 401);
   }
   const user = await currentUser(env, request);
   const token = randomToken(24);
   const expires = new Date(Date.now() + ADMIN_SESSION_MS).toISOString();
   await put(env, 'at:' + token, { user_id: user ? user.id : null, expires_at: expires });
-  await put(env, 'adminfail:' + clientIp(request), { count: 0, first_at: Date.now() });
-  return json({ ok: true, token, expires_at: expires, ttl_seconds: ADMIN_SESSION_MS / 1000 });
+  await put(env, 'adminfail:' + clientIp(request), { count: 0, first_at: Date.now(), lock_until: 0 });
+  const device = trusted || (await issueAdminDevice(env, request, user ? user.id : null));
+  return json({ ok: true, token, expires_at: expires, ttl_seconds: ADMIN_SESSION_MS / 1000 }, 200, { 'set-cookie': adminDeviceCookie(device) });
 }
 
 async function adminPassword(env, request) {
@@ -944,7 +1014,8 @@ async function adminPassword(env, request) {
   const body = await request.json().catch(() => ({}));
   const oldPass = String(body.old_password || '');
   const newPass = String(body.new_password || '');
-  if (newPass.length < 8) return err('الباسورد الجديد لازم ٨ حروف أو أكتر');
+  if (newPass.length < 4) return err('الباسورد الجديد لازم ٤ خانات أو أكتر');
+  await new Promise((resolve) => setTimeout(resolve, ADMIN_GATE_DELAY_MS));
   const hashOld = await hashPassword(oldPass, rec.salt);
   if (hashOld !== rec.hash) {
     await bumpFailures(env, request);
@@ -988,6 +1059,7 @@ async function adminData(env, request) {
     stories: stories.map((x) => ({ id: x.id, name: x.name, body: x.body, approved: x.approved, created_at: x.created_at })),
     notifications: notifications.slice(0, 80),
     failure_count: failures.length,
+    security: (await recentFailures(env, 25)).map((f) => ({ at: f.at, ip: f.ip, kind: f.kind, ua: f.ua || '' })),
   });
 }
 

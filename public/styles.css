@@ -374,14 +374,14 @@ body::after{background:
 [data-theme="light"] .notice.red{background:rgba(200,16,58,.09);border-color:rgba(200,16,58,.3);color:#8f0b2a}
 [data-theme="light"] .notice.green{background:rgba(15,122,85,.1);border-color:rgba(15,122,85,.3);color:#0b5f43}
 [data-theme="light"] .hero-veil{background:
-  radial-gradient(120% 90% at 82% 6%, rgba(225,29,72,.16), transparent 62%),
-  linear-gradient(270deg, rgba(250,246,242,.55) 0%, rgba(250,246,242,.72) 48%, rgba(250,246,242,.9) 100%),
-  linear-gradient(180deg, rgba(250,246,242,.35) 0%, rgba(250,246,242,.7) 62%, rgba(250,246,242,.92) 100%)}
+  radial-gradient(120% 90% at 82% 6%, rgba(225,29,72,.14), transparent 62%),
+  linear-gradient(270deg, rgba(250,246,242,.34) 0%, rgba(250,246,242,.5) 48%, rgba(250,246,242,.76) 100%),
+  linear-gradient(180deg, rgba(250,246,242,.18) 0%, rgba(250,246,242,.5) 62%, rgba(250,246,242,.84) 100%)}
 [data-theme="light"] .hero-inner{text-shadow:none}
 [data-theme="light"] .hero-sub{color:#3a3342}
 [data-theme="light"] .hero-stats .stat{background:rgba(255,255,255,.9)}
 [data-theme="light"] .btn-glass{background:rgba(255,255,255,.8);border-color:rgba(28,18,36,.16);color:var(--text)}
-[data-theme="light"] .band::after{background:linear-gradient(140deg,rgba(250,246,242,.86),rgba(250,246,242,.78))}
+[data-theme="light"] .band::after{background:linear-gradient(140deg,rgba(250,246,242,.72),rgba(250,246,242,.6))}
 [data-theme="light"] .band-bg{opacity:.35}
 [data-theme="light"] .toast{background:#fff;color:var(--text);border-color:rgba(28,18,36,.16)}
 [data-theme="light"] .tabs button{color:var(--muted)}
@@ -427,7 +427,7 @@ body::after{background:
   linear-gradient(180deg, rgba(7,6,10,.42) 0%, rgba(7,6,10,.52) 45%, rgba(7,6,10,.64) 100%)}
 [data-theme="light"] body::after{background:
   radial-gradient(90% 60% at 80% 0%, rgba(225,29,72,.10), transparent 60%),
-  linear-gradient(180deg, rgba(250,246,242,.72) 0%, rgba(250,246,242,.78) 45%, rgba(250,246,242,.84) 100%)}
+  linear-gradient(180deg, rgba(250,246,242,.56) 0%, rgba(250,246,242,.64) 45%, rgba(250,246,242,.74) 100%)}
 [data-theme="light"] body::before{opacity:.62}
 
 /* hero photo: portrait crop on phones, wide crop on big screens */
@@ -465,4 +465,8 @@ body::after{background:
   .bottom-nav{display:flex}
   body{padding-bottom:96px}
 }
-[data-theme="light"] body::before{opacity:.72}
+[data-theme="light"] body::before{opacity:.82}
+
+/* admin link: icon-only on small screens */
+.admin-link{display:inline-flex;align-items:center;gap:6px}
+@media (max-width:640px){.admin-link-text{display:none}.admin-link{padding:9px 11px}}
